@@ -106,9 +106,11 @@ defmodule BB.Camera.V4L do
   import BB.Unit.Option
 
   alias BB.Camera.FFmpeg.{Capture, FrameRate}
-  alias BB.Camera.{Frame, Hub, StreamInfo}
+  alias BB.Camera.{Hub, StreamInfo}
   alias BB.Camera.V4L.Command
   alias BB.Error.Hardware.Camera.CaptureFailed
+  alias BB.Message
+  alias BB.Message.Camera.Frame
 
   require Logger
 
@@ -438,6 +440,7 @@ defmodule BB.Camera.V4L do
 
   defp start_capture(state) do
     %{hub: hub, stream_info: stream_info} = state
+    camera = camera_name(state)
 
     opts =
       [
@@ -446,7 +449,7 @@ defmodule BB.Camera.V4L do
         frame_bytes: state.command.frame_bytes,
         notify: self(),
         sequence_start: state.sequence,
-        sink: fn frame -> deliver(hub, stream_info, frame) end
+        sink: fn frame -> deliver(hub, camera, stream_info, frame) end
       ] ++ Keyword.take(state.opts, capture_option_keys())
 
     case Capture.start_link(opts) do
@@ -474,15 +477,19 @@ defmodule BB.Camera.V4L do
     state
   end
 
-  defp deliver(hub, stream_info, frame) do
+  defp deliver(hub, camera, stream_info, frame) do
     Hub.deliver(
       hub,
-      Frame.new!(
-        format: stream_info.format,
-        width: stream_info.width,
-        height: stream_info.height,
-        data: frame.data,
-        sequence: frame.sequence,
+      Message.new!(
+        Frame,
+        camera,
+        [
+          format: stream_info.format,
+          width: stream_info.width,
+          height: stream_info.height,
+          data: frame.data,
+          sequence: frame.sequence
+        ],
         monotonic_time: frame.monotonic_time,
         wall_time: frame.wall_time
       )

@@ -87,10 +87,10 @@ defmodule BB.Camera.V4L do
     timestamps of its own, so a frame is stamped when the read completing it
     reached the BEAM. See `BB.Camera.FFmpeg.Capture` for what that does and
     does not mean.
-  - **A failed capture is not retried.** The failure is reported and capture
-    ends; reopening the device is the consumer's decision, taken by subscribing
-    again. A driver that quietly reopened hardware on its own would be claiming
-    to capture during a window where it is not.
+  - **A failed capture is reported, not retried here.** `bb_camera`'s hub
+    retries it after a backoff while anyone is still subscribed. A driver that
+    quietly reopened the device itself would claim to be capturing when it
+    isn't, and race the hub's own retry.
   - **Changing an option that reaches ffmpeg restarts it**, because V4L2
     negotiates format and rate when the device is opened. Capture ends and
     begins again around the change, with the events to match; it is not a
@@ -106,9 +106,11 @@ defmodule BB.Camera.V4L do
   import BB.Unit.Option
 
   alias BB.Camera.FFmpeg.{Capture, FrameRate}
-  alias BB.Camera.{Frame, Hub, StreamInfo}
+  alias BB.Camera.{Hub, StreamInfo}
   alias BB.Camera.V4L.Command
   alias BB.Error.Hardware.Camera.CaptureFailed
+  alias BB.Message
+  alias BB.Message.Camera.Frame
 
   require Logger
 
@@ -271,6 +273,11 @@ defmodule BB.Camera.V4L do
   def handle_info({:bb_camera_ffmpeg, capture, event}, %{capture: capture} = state),
     do: {:noreply, handle_capture_event(state, event)}
 
+  # The hub is linked because a driver and its hub are useless apart, but
+  # trapping exits turns its death into a message. Stop as the link would have
+  # done, rather than carry on serving a camera nobody can reach.
+  def handle_info({:EXIT, hub, reason}, %{hub: hub} = state), do: {:stop, reason, state}
+
   def handle_info({:EXIT, capture, reason}, %{stopping: capture} = state) do
     state = %{state | stopping: nil}
 
@@ -329,7 +336,11 @@ defmodule BB.Camera.V4L do
 
   @impl BB.Sensor
   def terminate(_reason, state) do
-    if state.capture, do: Capture.stop(state.capture)
+    # WARNING: this blocks for up to `stop_timeout_ms` plus a second per
+    # capture, which has to fit inside the sensor's shutdown timeout.
+    for capture <- [state.capture, state.stopping],
+        is_pid(capture),
+        do: Capture.stop_and_wait(capture)
 
     :ok
   end
@@ -429,6 +440,7 @@ defmodule BB.Camera.V4L do
 
   defp start_capture(state) do
     %{hub: hub, stream_info: stream_info} = state
+    camera = camera_name(state)
 
     opts =
       [
@@ -437,7 +449,7 @@ defmodule BB.Camera.V4L do
         frame_bytes: state.command.frame_bytes,
         notify: self(),
         sequence_start: state.sequence,
-        sink: fn frame -> deliver(hub, stream_info, frame) end
+        sink: fn frame -> deliver(hub, camera, stream_info, frame) end
       ] ++ Keyword.take(state.opts, capture_option_keys())
 
     case Capture.start_link(opts) do
@@ -465,15 +477,19 @@ defmodule BB.Camera.V4L do
     state
   end
 
-  defp deliver(hub, stream_info, frame) do
+  defp deliver(hub, camera, stream_info, frame) do
     Hub.deliver(
       hub,
-      Frame.new!(
-        format: stream_info.format,
-        width: stream_info.width,
-        height: stream_info.height,
-        data: frame.data,
-        sequence: frame.sequence,
+      Message.new!(
+        Frame,
+        camera,
+        [
+          format: stream_info.format,
+          width: stream_info.width,
+          height: stream_info.height,
+          data: frame.data,
+          sequence: frame.sequence
+        ],
         monotonic_time: frame.monotonic_time,
         wall_time: frame.wall_time
       )

@@ -12,6 +12,7 @@ defmodule BB.Camera.V4LTest do
   alias BB.Camera.V4L
   alias BB.Camera.V4L.Test.StubBot
   alias BB.Error.Invalid.Camera.{UnknownStreamInfo, UnsupportedFormat}
+  alias BB.Message
   alias BB.Message.Camera.{BeginCapture, EndCapture}
 
   @format {:raw, :I420}
@@ -70,8 +71,8 @@ defmodule BB.Camera.V4LTest do
       image = frame_of(640, 480)
       :ok = StubBackend.feed(stub, image)
 
-      assert {:ok, frame_one} = Media.next(first, 5_000)
-      assert {:ok, frame_two} = Media.next(second, 5_000)
+      assert {:ok, %Message{payload: frame_one}} = Media.next(first, 5_000)
+      assert {:ok, %Message{payload: frame_two}} = Media.next(second, 5_000)
       assert frame_one.data == image
       assert frame_two.data == image
 
@@ -170,7 +171,7 @@ defmodule BB.Camera.V4LTest do
       data = frame_of(640, 480)
       :ok = StubBackend.feed(stub, data)
 
-      assert {:ok, frame} = Media.next(session, 5_000)
+      assert {:ok, %Message{frame_id: :eye, payload: frame}} = Media.next(session, 5_000)
       assert frame.format == @format
       assert {frame.width, frame.height} == {640, 480}
       assert frame.data == data
@@ -231,6 +232,37 @@ defmodule BB.Camera.V4LTest do
       :ok = BB.Parameter.set(StubBot, [:camera, :width], -1)
 
       assert_receive {:DOWN, ^monitor, :process, ^sensor, _reason}
+    end
+  end
+
+  describe "losing its hub" do
+    test "stops the driver, which traps exits and would otherwise outlive it" do
+      sensor = BB.Process.whereis(StubBot, :eye)
+      {:ok, hub} = BB.Camera.hub(StubBot, :eye)
+      monitor = Process.monitor(sensor)
+
+      Process.exit(hub, :kill)
+
+      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}
+    end
+
+    test "waits for its capture to exit before going down" do
+      {:ok, _session} = Media.open(StubBot, :eye, format: @format)
+      assert_receive {:stub_opened, stub, _command}
+
+      sensor = BB.Process.whereis(StubBot, :eye)
+      {:ok, hub} = BB.Camera.hub(StubBot, :eye)
+      monitor = Process.monitor(sensor)
+
+      Process.exit(hub, :kill)
+      assert_receive {:stub_stop_requested, ^stub}
+
+      # The driver is waiting in terminate/2 for a capture that cannot exit
+      # before the stub does, so it cannot have gone down yet.
+      refute_received {:DOWN, ^monitor, :process, ^sensor, _reason}
+
+      :ok = StubBackend.exited(stub, 0)
+      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}
     end
   end
 

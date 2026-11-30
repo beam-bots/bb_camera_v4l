@@ -387,8 +387,9 @@ MuonTrap ──> ffmpeg ──pipe──> Capture ──frames──> BB.Camera.
   in `BB.Message.Camera.CaptureState`.
 - **No capability enumeration.** `v4l2-ctl --list-formats-ext` is the answer;
   the camera owns it.
-- **A failed capture is not retried.** The failure is reported and capture
-  ends. Reopening is the consumer's decision, taken by subscribing again.
+- **The driver doesn't retry a failed capture; the hub does.** The failure is
+  reported, and `bb_camera`'s hub asks for capture again after a backoff while
+  anyone is still subscribed.
 - **Changing an option that reaches ffmpeg restarts it.** V4L2 negotiates on
   open, so a new size or rate means a new capture: `EndCapture`, then
   `BeginCapture` once the replacement produces a frame. The old ffmpeg is

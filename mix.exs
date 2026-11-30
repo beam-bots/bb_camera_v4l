@@ -80,8 +80,8 @@ defmodule BB.Camera.V4L.MixProject do
 
   defp deps do
     [
-      {:bb, bb_dep("~> 0.33")},
-      {:bb_camera, bb_dep("~> 0.2", :bb_camera)},
+      {:bb, bb_dep("~> 0.34")},
+      {:bb_camera, bb_dep("~> 0.3", :bb_camera)},
       {:bb_camera_ffmpeg, bb_dep("~> 0.3", :bb_camera_ffmpeg)},
 
       # dev/test

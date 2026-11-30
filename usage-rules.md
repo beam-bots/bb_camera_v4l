@@ -128,8 +128,9 @@ The defaults suit a desktop. On a small target, lower them:
   console; read it, it is usually exact.
 - **Device open but silent** — no frame within `:start_timeout_ms` (10 s);
   ffmpeg is stopped and capture fails with `{:no_frames, ms}`.
-- **Capture is not retried.** Reopening is the consumer's decision, taken by
-  subscribing again.
+- **The driver doesn't retry a failed capture; the hub does.** The failure is
+  reported, and `bb_camera`'s hub asks for capture again after a backoff while
+  anyone is still subscribed.
 
 ## Don't
 

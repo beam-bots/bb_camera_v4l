@@ -296,7 +296,7 @@ defmodule BB.Camera.V4LTest do
 
       Process.exit(hub, :kill)
 
-      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}, 5_000
+      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}
     end
 
     test "waits for its capture to exit before going down" do
@@ -315,7 +315,7 @@ defmodule BB.Camera.V4LTest do
       refute_received {:DOWN, ^monitor, :process, ^sensor, _reason}
 
       :ok = StubBackend.exited(stub, 0)
-      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}, 5_000
+      assert_receive {:DOWN, ^monitor, :process, ^sensor, :killed}
     end
   end
 

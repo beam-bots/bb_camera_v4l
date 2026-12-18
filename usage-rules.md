@@ -71,7 +71,9 @@ frame rate. If only `YUYV` appears, set `input_format: :yuyv422`.
 Either way ffmpeg decodes to full-range I420 at exactly `:width` x `:height`,
 which costs CPU per frame. Both must be even: I420 halves the chroma in each
 direction, and an odd size is refused with
-`BB.Error.Invalid.Camera.UnsupportedFormat` when the options are read.
+`BB.Error.Invalid.Camera.UnsupportedFormat` when the options are read. An odd
+size from a parameter is put back to the parameter's default, at start as well
+as while running.
 
 Reading the device needs membership of the `video` group on Debian:
 
@@ -137,10 +139,12 @@ The defaults suit a desktop. On a small target, lower them:
 - Don't start a `BB.Camera.FFmpeg.Capture` for a camera this driver declares.
   The driver owns its capture.
 - Don't declare a parameter looser than the option it feeds. A parameter typed
-  `:integer` will happily store `-1` for `:width`, which this driver's
-  `:pos_integer` then refuses — and `handle_options/2` has no way to refuse a
-  change and keep running, so the camera stops, restarts into the stored
-  value, and stops again. Bound the parameter to match.
+  `:integer` will happily store `-1` for `:width`. This driver's
+  `:pos_integer` refuses it, the camera keeps streaming at the width it had
+  and the parameter is put back — but `BB.Parameter.set/3` has already
+  returned `:ok`, and the refusal only shows up on
+  `[:param_rejected | path]`. Bound the parameter to match, so a bad value is
+  refused where it is set.
 - Don't publish frames on pubsub, or put frame bytes in an error.
 - Don't use this on anything but Linux. The platform belongs in the driver,
   not in `bb_camera`'s interface; another platform wants another driver.

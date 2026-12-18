@@ -191,6 +191,42 @@ defmodule BB.Camera.V4LTest do
       assert {:error, %UnsupportedFormat{reason: :invalid_dimensions}} =
                V4L.stream_info(device: "/dev/video0", width: 640, height: 479)
     end
+
+    test "taken from a parameter at start are put back, and the camera starts on the default" do
+      test_pid = self()
+      handler_id = {__MODULE__, :start_refusal}
+
+      :telemetry.attach(
+        handler_id,
+        [:bb, :parameter, :rejected],
+        fn _event, _measurements, metadata, _config -> send(test_pid, {:rejected, metadata}) end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      stop_supervised!(StubBot)
+      start_supervised!({StubBot, params: [camera: [width: 641]]})
+
+      assert_receive {:rejected,
+                      %{
+                        path: [:camera, :width],
+                        component: [:head, :eye],
+                        reason: %UnsupportedFormat{reason: :invalid_dimensions}
+                      }}
+
+      assert {:ok, 640} = BB.Parameter.get(StubBot, [:camera, :width])
+
+      {:ok, session} = Media.open(StubBot, :eye, format: @format)
+      assert_receive {:stub_opened, stub, {_executable, args, _opts}}
+      assert "640x480" in args
+
+      :ok = StubBackend.feed(stub, frame_of(640, 480))
+      assert {:ok, %Message{payload: frame}} = Media.next(session, 5_000)
+      assert {frame.width, frame.height} == {640, 480}
+
+      Media.close(session)
+    end
   end
 
   describe "reconfiguring from a parameter" do
@@ -224,7 +260,7 @@ defmodule BB.Camera.V4LTest do
     end
 
     test "a width I420 can't take is refused, and the camera keeps streaming at the old one" do
-      {session, stub, sensor} = streaming_session()
+      {session, stub, sensor, capture} = streaming_session()
 
       :ok = BB.Parameter.set(StubBot, [:camera, :width], 641)
 
@@ -233,13 +269,13 @@ defmodule BB.Camera.V4LTest do
 
       assert %UnsupportedFormat{reason: :invalid_dimensions} = error.reason
 
-      assert_still_streaming_at_640(session, stub, sensor)
+      assert_still_streaming_at_640(session, stub, sensor, capture)
     end
 
     test "a width the driver's options schema refuses is refused, and the camera keeps streaming" do
       # `-1` satisfies the parameter's `type: :integer` and is stored, then
       # fails the driver's `:pos_integer` before `handle_options/2` is reached.
-      {session, stub, sensor} = streaming_session()
+      {session, stub, sensor, capture} = streaming_session()
 
       :ok = BB.Parameter.set(StubBot, [:camera, :width], -1)
 
@@ -248,7 +284,7 @@ defmodule BB.Camera.V4LTest do
 
       assert %Spark.Options.ValidationError{key: :width} = error.reason
 
-      assert_still_streaming_at_640(session, stub, sensor)
+      assert_still_streaming_at_640(session, stub, sensor, capture)
     end
   end
 
@@ -308,10 +344,14 @@ defmodule BB.Camera.V4LTest do
     :ok = StubBackend.feed(stub, frame_of(640, 480))
     assert {:ok, _frame} = Media.next(session, 5_000)
 
-    {session, stub, BB.Process.whereis(StubBot, :eye)}
+    sensor = BB.Process.whereis(StubBot, :eye)
+    %{user_state: %{capture: capture}} = :sys.get_state(sensor)
+    assert is_pid(capture)
+
+    {session, stub, sensor, capture}
   end
 
-  defp assert_still_streaming_at_640(session, stub, sensor) do
+  defp assert_still_streaming_at_640(session, stub, sensor, capture) do
     assert_receive {:bb, [:param, :camera, :width],
                     %BB.Message{payload: %ParameterChanged{source: :rejected, new_value: 640}}}
 
@@ -320,6 +360,7 @@ defmodule BB.Camera.V4LTest do
     assert BB.Process.whereis(StubBot, :eye) == sensor
     %{user_state: driver} = :sys.get_state(sensor)
     assert "640x480" in Command.argv(driver.command)
+    assert %{capture: ^capture, stopping: nil, pending: nil} = driver
     refute_received {:stub_stop_requested, ^stub}
 
     :ok = StubBackend.feed(stub, frame_of(640, 480))

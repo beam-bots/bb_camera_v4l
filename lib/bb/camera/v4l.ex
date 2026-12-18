@@ -34,7 +34,10 @@ defmodule BB.Camera.V4L do
 
   I420 halves the chroma in both directions, so `:width` and `:height` must be
   even. An odd one is refused with `BB.Error.Invalid.Camera.UnsupportedFormat`
-  when the options are read, rather than failing once capture starts.
+  when the options are read, rather than failing once capture starts. One
+  taken from a parameter as the camera starts is put back to the parameter's
+  declared default, and the camera starts on that instead - see "Refusing a
+  value" in `BB.Parameter`.
 
   ## What it reports
 
@@ -256,8 +259,6 @@ defmodule BB.Camera.V4L do
          stopping: nil,
          stream_info: stream_info
        }}
-    else
-      {:error, reason} -> {:stop, reason}
     end
   end
 

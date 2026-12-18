@@ -71,7 +71,9 @@ frame rate. If only `YUYV` appears, set `input_format: :yuyv422`.
 Either way ffmpeg decodes to full-range I420 at exactly `:width` x `:height`,
 which costs CPU per frame. Both must be even: I420 halves the chroma in each
 direction, and an odd size is refused with
-`BB.Error.Invalid.Camera.UnsupportedFormat` when the options are read.
+`BB.Error.Invalid.Camera.UnsupportedFormat` when the options are read. An odd
+size from a parameter is put back to the parameter's default, at start as well
+as while running.
 
 Reading the device needs membership of the `video` group on Debian:
 

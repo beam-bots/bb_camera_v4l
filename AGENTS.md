@@ -114,6 +114,11 @@ I420 needs even dimensions. `Command.new/1` and `stream_info/1` both refuse
 odd ones with `UnsupportedFormat{reason: :invalid_dimensions}`, via
 `BB.Camera.Format.frame_size/3`, and `init/1` and `handle_options/2` check
 before anything else — so a bad size is refused when the options are read.
+Both return the `{:error, reason}` rather than `{:stop, reason}`: refused in
+`init/1`, bb puts the parameters back to their defaults and starts the camera
+on those; refused in `handle_options/2`, the camera keeps the options it had.
+`{:stop, reason}` there would stop the sensor and restart it into the same
+stored value.
 
 `-fps_mode passthrough` is deliberate. The rawvideo muxer otherwise defaults
 to a constant rate and duplicates frames to fill gaps, and each duplicate would

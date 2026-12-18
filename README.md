@@ -42,7 +42,7 @@ bounded media interface.
 ```elixir
 def deps do
   [
-    {:bb, "~> 0.33"},
+    {:bb, "~> 0.39"},
     {:bb_camera, "~> 0.1"},
     {:bb_camera_v4l, "~> 0.1"}
   ]

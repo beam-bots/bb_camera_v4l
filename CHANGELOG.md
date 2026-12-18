@@ -11,6 +11,15 @@ See [Conventional Commits](Https://conventionalcommits.org) for commit guideline
 
 <!-- changelog -->
 
+## [v0.4.1](https://github.com/beam-bots/bb_camera_v4l/compare/v0.4.0...v0.4.1) (2026-12-18)
+
+
+
+
+### Improvements:
+
+* require bb 0.39, where a setting the camera refuses leaves it running (#8) by James Harton
+
 ## [v0.4.0](https://github.com/beam-bots/bb_camera_v4l/compare/v0.3.0...v0.4.0) (2026-11-30)
 ### Breaking Changes:
 
